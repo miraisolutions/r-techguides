@@ -18,9 +18,9 @@ The development of a packaged Shiny app under version control can easily enable 
 - Continuous Integration (CI) pipelines to automate checks and ensure higher code quality and robustness;
 - Continuous Deployment (CD) pipelines to automate the process of deployment to a _productive_ environment.
 
-This guide illustrates how to set up CI/CD pipelines with a focus on the increasingly popular [GitHub Actions](https://github.com/features/actions){target="_blank"}, which we recommend as a natural choice for GitHub open source projects. In particular, it shows how a Shiny app developed as an R package can be maintained on a GitHub repository, be deployed to and hosted on [shinyapps.io](https://www.shinyapps.io){target="_blank"} using said CI/CD pipelines.
+This guide illustrates how to set up CI/CD pipelines with a focus on the increasingly popular [GitHub Actions](https://github.com/features/actions){target="_blank"}, which we recommend as a natural choice for GitHub open source projects. In particular, it shows how a Shiny app developed as an R package can be maintained on a GitHub repository, be deployed to and hosted on [Posit Connect Cloud](https://connect.posit.cloud/){target="_blank"} using said CI/CD pipelines.
 
-[ShinyCICD](https://github.com/miraisolutions/ShinyCICD){target="_blank"} is a minimal example of a packaged Shiny app that will be used as an example throughout the guide. You can simply [fork](https://docs.github.com/en/get-started/quickstart/fork-a-repo){target="_blank"} the repository and setup your specific user settings (especially for shinyapps.io) to see CI/CD pipelines in actions, or follow the steps described in this chapter to setup CI/CD pipelines for your own app.
+[ShinyCICD](https://github.com/miraisolutions/ShinyCICD){target="_blank"} is a minimal example of a packaged Shiny app that will be used as an example throughout the guide. You can simply [fork](https://docs.github.com/en/get-started/quickstart/fork-a-repo){target="_blank"} the repository and setup your specific user settings (especially for Posit Connect Cloud) to see CI/CD pipelines in actions, or follow the steps described in this chapter to setup CI/CD pipelines for your own app.
 
 ## Generic CI/CD pipeline
 
@@ -62,8 +62,8 @@ Some remarks about using an `renv` setup for a packaged Shiny app and a correspo
 
 - `renv` should be configured using `"explicit"` snapshots, given that dependencies are stated in the `DESCRIPTION` file.
 - As the `DESCRIPTION` file defines the development dependencies used for CI/CD, make sure they are tracked by `renv` via `renv::snapshot(dev = TRUE)` so they are restored and available in the workflow.
-- Since the deployment to shinyapps.io is also based on `renv` and would rely on an existing `renv.lock`, we would end up with development dependencies included in the deployment.
-  - To prevent this, we can ignore `renv.lock` during development by creating an `.rscignore` text file containing `renv.lock` in the project root (build-ignored via `usethis::use_build_ignore(".rscignore")`).
+- Since the deployment to Posit Connect Cloud is also based on `renv` and would rely on an existing `renv.lock`, we would end up with development dependencies included in the deployment.
+  - To prevent this, we can bypass the existing `renv.lock` during deployment by using `dependencyResolution = "library")` in `rsconnect::deployApp()`.
   - This will cause `rsconnect::deployApp()` to create a new `renv` snapshot with the run-time dependencies only, still relying on the versions restored from `renv.lock` in the workflow via `r-lib/actions/setup-renv`.
 
 #### Package check
@@ -72,19 +72,21 @@ Some remarks about using an `renv` setup for a packaged Shiny app and a correspo
 
 #### Deployment
 
-Continuous deployment to shinyapps.io is automated upon any push to the `main` (or `master`) branch.
+Continuous deployment to Posit Conenct Cloud is automated upon any push to the `main` (or `master`) branch.
 
-- In order to provide credentials for the deployment, account name and corresponding [tokens](https://docs.posit.co/shinyapps.io/getting-started.html#deploying-applications){target="_blank"} for shinyapps.io are defined as environment variables `SHINYAPPS_ACCOUNT`, `SHINYAPPS_TOKEN` and `SHINYAPPS_SECRET`, specified / accessible as GitHub Actions [secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets){target="_blank"}.
-- Deployment to shinyapps.io is best configured and defined in an R script, e.g.  `deploy/deploy-shinyapps.R` (build-ignored via `usethis::use_build_ignore("deploy")`), which:
-  - sets up account credentials based on the environment variables for continuous deployment
-  - deploys the app via `rsconnect::deployApp()`, specifying as files for deployment only what is relevant at run-time: this does not only prevent unnecessary files from being deployed, but also makes sure only run-time dependencies are captured in the deployment
+- In order to provide credentials for the deployment, the [account and client credentials](https://docs.posit.co/connect-cloud/user/publish/console-or-terminal.html#noninteractively){target="_blank"} for Posit Connect Cloud are defined as GitHub Actions [variable](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables){target="_blank"} `CONNECT_CLOUD_ACCOUNT` and [secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets){target="_blank"} `CONNECT_CLOUD_CLIENT_ID`/`CONNECT_CLOUD_CLIENT_SECRET`, accessible and used in GitHub Actions workflows as environment variables.
+- Deployment to Posit Connect Cloud is best configured and defined in an R script, e.g. `deploy/deploy-connect-cloud.R` (build-ignored via `usethis::use_build_ignore("deploy")`), which:
+  - sets up account and client credentials based on the environment variables for continuous deployment
+  - deploys the app via `rsconnect::deployApp()`
+    - only what is relevant at run-time is specified as `appFiles`, not only to prevent unnecessary files from being deployed, but also to make sure only run-time dependencies are captured in the deployment
+    - an explicit `appId` is inferred and specified, to support re-deployments without an existing deployment record: this is important to update existing applications deployed by someone else, and in particular for programmatic deployments in a CI-CD pipeline; otherwise, supplying `appName` alone would create a new deployed application every time.
 
-  The script would also be used locally for manual deployments (to rely on the defined files), where credentials would be manually configured.
+  The script would also be used locally for manual local deployments (to rely on the defined `appFiles` and `appId`), where authorization is configured manually using `rsconnect::connectCloudUser()`.
 
   ```{r read-deploy-script, eval = TRUE, echo = FALSE}
-  knitr::read_chunk("shiny-ci-cd/deploy/deploy-shinyapps.R", labels = "deploy-shinyapps")
+  knitr::read_chunk("shiny-ci-cd/deploy/deploy-connect-cloud.R", labels = "deploy-script")
   ```
-  ```{r deploy-shinyapps}
+  ```{r deploy-script}
   ```
 
 ### Workflow file
